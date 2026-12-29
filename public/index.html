@@ -27,7 +27,7 @@ label{display:block;margin:10px 0}label>:not([type=checkbox]){display:block;widt
 <label>Profile<select id="profile"><option value="1">Profile 1<option value="2">Profile 2<option value="3">Profile 3<option value="4">Profile 4</select></label>
 <label>Access key<input id="key" type="password"></label>
 <label>Personality<select id="style"><option>warm and friendly<option>crisp and professional<option>witty butler<option>patient teacher</select></label>
-<label>Language<select id="lang"><option>en-NG<option>en-GB<option>en-US<option>fr-FR<option>es-ES<option>yo-NG<option>ha-NG<option>ig-NG</select></label>
+<label>Language<select id="lang"><option value="en-GB">British English<option value="en-US">US English</select></label>
 <label>Voice<select id="voice"></select></label>
 <label>Speed<input id="rate" type="range" min=".6" max="1.6" step=".1"></label>
 <label>Pitch<input id="pitch" type="range" min=".5" max="1.6" step=".1"></label>
@@ -43,7 +43,10 @@ const $=id=>document.getElementById(id), fields=['style','lang','voice','rate','
 let S={style:'warm and friendly',lang:'en-NG',voice:'',rate:1,pitch:1,contacts:'',memory:'',todos:'',notes:'',events:[],watches:[],reminders:[],history:[],t:0};
 const P=+localStorage.bellaProfile||1,store='bella'+(P>1?P:'');
 try{Object.assign(S,JSON.parse(localStorage[store]||'{}'))}catch{}
-let key=localStorage.bellaKey||'',hands=false,busy=false,speaking=false,rec,awake=0,file,lock,prompt_;
+let key=localStorage.bellaKey||'',hands=false,busy=false,speaking=false,convo=false,since=0,cur,rec,awake=0,file,lock,prompt_;
+if(!['en-GB','en-US'].includes(S.lang))S.lang='en-GB';
+if(!S.v2){S.style='crisp and professional';S.v2=1}
+const native=()=>speechSynthesis.getVoices().filter(v=>/^en[-_](GB|US)/.test(v.lang));
 const api=async b=>{const r=await fetch('/api/bella',{method:'POST',headers:{'x-key':key,'content-type':'application/json'},body:JSON.stringify({...b,profile:P})});const d=await r.json();if(!r.ok)throw Error(d.error);return d};
 const save=()=>{S.t=Date.now();localStorage[store]=JSON.stringify(S);if(key)api({op:'save',data:S}).catch(()=>status('Saved on this phone only'))};
 const status=t=>$('status').textContent=t;
@@ -68,40 +71,46 @@ function act(a){const box=add('bella','');
 </style>${body}`;
   link(box,'Download slides: '+a.title,URL.createObjectURL(new Blob([page],{type:'text/html'})));box.lastChild.download='slides.html'}
  if(a.name==='watch'){S.watches.push({url:a.url});box.textContent='Watching '+a.url+'. I check it when you open BELLA.';setTimeout(check)}
- if(a.name==='play'){const f=document.createElement('iframe');f.src=`https://www.youtube.com/embed/${encodeURIComponent(a.id)}?autoplay=1&playsinline=1`;f.allow='autoplay; encrypted-media; fullscreen';f.title=a.title;f.style.cssText='width:100%;height:200px;border:0;border-radius:12px';
+ if(a.name==='play'){convo=false;const f=document.createElement('iframe');f.src=`https://www.youtube.com/embed/${encodeURIComponent(a.id)}?autoplay=1&playsinline=1`;f.allow='autoplay; encrypted-media; fullscreen';f.title=a.title;f.style.cssText='width:100%;height:200px;border:0;border-radius:12px';
   const b=document.createElement('button');b.textContent='Stop music';b.onclick=()=>$('player').replaceChildren();$('player').replaceChildren(f,b);box.textContent='Playing '+a.title+'. Tap the video if it does not start.'}
  if(a.name==='stop'){$('player').replaceChildren();box.textContent='Stopped.'}
  if(a.name==='remember'){S.memory+=a.fact+'\n';box.textContent='Remembered: '+a.fact}
  if(a.name==='todo'){S.todos+=a.item+'\n';box.textContent='Added: '+a.item}
  if(a.name==='remind'){const at=Date.parse(a.at);if(at){S.reminders.push({text:a.text,at});box.textContent=`Reminder: ${a.text}, ${new Date(at).toLocaleString()}`}else box.textContent='I could not read that time.'}
  if(a.name==='open'&&/^https:\/\//.test(a.url))link(box,'Open '+new URL(a.url).hostname,a.url)}
-async function ask(text){if(busy||!text.trim())return;if(!key){$('dlg').showModal();return}
+async function ask(text){if(busy||!text.trim())return;if(!key){convo=false;$('dlg').showModal();return}
  busy=true;stopTalk();listen();add('user',text);S.history.push({role:'user',text});$('orb').className='thinking';status('Thinking');
  try{const d=await api({history:S.history,file,ctx:{style:S.style,lang:S.lang,now:new Date().toString(),memory:S.memory,notes:S.notes,events:JSON.stringify(S.events),todos:S.todos,reminders:JSON.stringify(S.reminders.map(r=>({text:r.text,at:new Date(r.at).toString()}))),contacts:S.contacts.split('\n').map(l=>l.split(':')[0]).join(', ')}});
   file=null;const said=d.text||(d.actions.some(a=>['call','sms','email','home','image'].includes(a.name))?'Tap the button to confirm.':'Ready below.');
   const box=add('bella',said);d.sources.forEach(s=>link(box,s.title||s.url,s.url,''));d.actions.forEach(act);
   S.history.push({role:'assistant',text:said+(d.actions.length?' '+JSON.stringify(d.actions):'')});S.history=S.history.slice(-60);save();busy=false;speak(said)}
  catch(e){S.history.pop();busy=false;add('bella',e.message);idle()}}
-function speak(t){const u=new SpeechSynthesisUtterance(t);u.lang=S.lang;u.rate=+S.rate;u.pitch=+S.pitch;const v=speechSynthesis.getVoices().find(v=>v.name===S.voice);if(v)u.voice=v;
- speaking=true;listen();status('Speaking. Tap the circle to interrupt');u.onend=u.onerror=()=>{speaking=false;if(awake)awake=Date.now()+10000;idle()};speechSynthesis.speak(u)}
-function stopTalk(){speechSynthesis.cancel();speaking=false}
-function idle(){$('orb').className='';status(hands?'Say “Hey Bella”':'Tap to talk');listen()}
-function listen(once){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function speak(t){const u=new SpeechSynthesisUtterance(t);cur=u;u.lang=S.lang;u.rate=+S.rate;u.pitch=+S.pitch;
+ const v=native().find(v=>v.name===S.voice)||native().find(v=>v.lang.replace('_','-')===S.lang);if(v)u.voice=v;
+ speaking=true;listen();status('Speaking. Tap the circle to interrupt');u.onend=u.onerror=()=>{if(u!==cur)return;speaking=false;since=Date.now();if(awake)awake=Date.now()+10000;idle()};speechSynthesis.speak(u)}
+function stopTalk(){cur=null;speechSynthesis.cancel();speaking=false}
+function idle(){$('orb').className='';status(convo?'Listening':hands?'Say “Hey Bella”':'Tap to talk');listen()}
+function listen(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(rec){rec.onend=null;rec.abort();rec=null}
- if(busy||speaking||document.hidden||!(hands||once))return;if(!SR){status('Voice is not supported in this browser. Type instead.');return}
- rec=new SR();rec.lang=S.lang;let heard=false;
- rec.onresult=e=>{let t=e.results[0][0].transcript;heard=true;
-  if(!once){const w=t.match(/\b(hey|hi|okay)[ ,]+(bella|bela|beller)\b[,.]?/i);if(w){t=t.slice(w.index+w[0].length).trim();awake=Date.now()+10000;if(!t){speak('Yes?');return}}else if(Date.now()>awake)return}
+ if(busy||speaking||document.hidden||!(hands||convo))return;if(!SR){convo=false;status('Voice is not supported in this browser. Type instead.');return}
+ rec=new SR();rec.lang='en-NG';
+ rec.onspeechstart=()=>since=Date.now();
+ rec.onresult=e=>{let t=e.results[0][0].transcript;since=Date.now();
+  if(!convo){const w=t.match(/\b(hey|hi|okay)[ ,]+(bella|bela|beller)\b[,.]?/i);if(w){t=t.slice(w.index+w[0].length).trim();awake=Date.now()+10000;if(!t){convo=true;greet();return}}else if(Date.now()>awake)return}
   ask(t)};
- rec.onerror=e=>{if(e.error==='not-allowed'){hands=false;$('hands').textContent='Hands-free off';status('Allow the microphone in browser settings')}};
- rec.onend=()=>{rec=null;if(hands)setTimeout(()=>listen(),300);else if(!heard&&!busy){$('orb').className='';status('Tap to talk')}};
- rec.start();if(once||Date.now()<awake){$('orb').className='listening';status('Listening')}}
-$('orb').onclick=()=>{stopTalk();listen(true)};
+ rec.onerror=e=>{if(e.error==='not-allowed'){hands=convo=false;$('hands').textContent='Hands-free off';status('Allow the microphone in browser settings')}};
+ rec.onend=()=>{rec=null;if(hands||convo)setTimeout(()=>{if(!rec)listen()},300);else $('orb').className=''};
+ rec.start();if(convo||Date.now()<awake){$('orb').className='listening';status('Listening')}}
+function greet(){const h=new Date().getHours(),part=h<12?'morning':h<17?'afternoon':'evening',n=S.greets||0;
+ const q=n?['How is your day going?','How have things been so far?','What can I help you accomplish?','How are you doing today?'][(n-1)%4]:'How may I be of assistance to you?';
+ const t=`Good ${part}. ${q}`;S.greets=n+1;S.history.push({role:'assistant',text:t});save();add('bella',t);speak(t)}
+$('orb').onclick=()=>{if(speaking){stopTalk();since=Date.now();idle()}else if(busy)return;else if(convo){convo=false;idle()}else{convo=true;since=Date.now();greet()}};
+setInterval(()=>{if(!convo||busy||speaking||Date.now()-since<30000)return;convo=false;const t="Since there is no response, I will remain silent until you are ready. Please tap the circle when you need me.";add('bella',t);speak(t)},1000);
 $('hands').onclick=async()=>{hands=!hands;$('hands').textContent='Hands-free '+(hands?'on':'off');if(hands){try{lock=await navigator.wakeLock.request('screen')}catch{}}else lock?.release();idle()};
-document.onvisibilitychange=async()=>{if(!document.hidden&&hands){try{lock=await navigator.wakeLock.request('screen')}catch{}}listen()};
+document.onvisibilitychange=async()=>{if(document.hidden)convo=false;if(!document.hidden&&hands){try{lock=await navigator.wakeLock.request('screen')}catch{}}listen()};
 $('form').onsubmit=e=>{e.preventDefault();const t=$('text').value||(file?'Analyse this file':'');$('text').value='';ask(t)};
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>4e6)return status('Choose a file under 4 MB');const r=new FileReader();r.onload=()=>{file={name:f.name,data:r.result};status('Attached '+f.name)};r.readAsDataURL(f)};
-function fill(){const vs=speechSynthesis.getVoices();$('voice').replaceChildren(new Option('Default',''),...vs.map(v=>new Option(`${v.name} (${v.lang})`,v.name)));fields.forEach(f=>$(f).value=S[f]);$('key').value=key;$('rem').textContent='Reminders: '+(S.reminders.map(r=>r.text).join(', ')||'none')}
+function fill(){const vs=native();$('voice').replaceChildren(new Option('Default',''),...vs.map(v=>new Option(`${v.name} (${v.lang})`,v.name)));fields.forEach(f=>$(f).value=S[f]);$('key').value=key;$('rem').textContent='Reminders: '+(S.reminders.map(r=>r.text).join(', ')||'none')}
 $('brief').onclick=()=>ask('Give my daily briefing: today\'s events and clashes, reminders, to-dos and one suggestion. Ask for my city if you do not know it.');
 $('profile').value=P;$('profile').onchange=e=>{localStorage.bellaProfile=e.target.value;location.reload()};
 $('gear').onclick=()=>{fill();$('dlg').showModal()};
