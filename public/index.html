@@ -15,10 +15,12 @@ button,input,select,textarea{font:inherit;color:inherit;background:var(--panel);
 .act{display:block;background:var(--b);color:#102a2a;padding:12px;border-radius:12px;text-decoration:none;font-weight:600}a{color:var(--b)}
 #text{flex:1;min-width:0}dialog{background:var(--bg);color:var(--ink);border:1px solid #5a438f;border-radius:16px;width:92%;max-width:500px}
 label{display:block;margin:10px 0}label>:not([type=checkbox]){display:block;width:100%}
+[hidden]{display:none!important}
 </style>
 <header><h1>BELLA</h1><button id="install" hidden>Install app</button><button id="hands">Hands-free off</button><button id="gear">Settings</button></header>
 <button id="orb" aria-label="Talk to BELLA"></button><p id="status">Tap to talk</p>
 <button id="brief">Daily briefing</button>
+<div id="player"></div>
 <main id="log" aria-live="polite"></main>
 <form id="form"><label style="margin:0" aria-label="Attach file">📎<input id="file" type="file" accept="image/*,.pdf" hidden></label><input id="text" placeholder="Message BELLA"><button>Send</button></form>
 <dialog id="dlg">
@@ -62,9 +64,13 @@ function act(a){const box=add('bella','');
    if(d.image){const i=new Image();i.src=d.image;i.style.maxWidth='100%';box.append(i);link(box,'Save image',d.image);box.lastChild.download='bella.jpg'}else add('bella',d.text);idle()}catch(e){b.disabled=false;status(e.message)}}}
  if(a.name==='slides'){const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
   const body=a.outline.split(/^---\s*$/m).filter(s=>s.trim()).map(s=>{const [h,...r]=s.trim().split('\n');return `<section><h2>${esc(h)}</h2><p>${esc(r.join('\n'))}</p></section>`}).join('');
-  const page=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(a.title)}</title><style>body{margin:0;font:22px system-ui;scroll-snap-type:y mandatory;height:100vh;overflow:auto}section{height:100vh;scroll-snap-align:start;padding:8vw;box-sizing:border-box;overflow:auto;white-space:pre-wrap}</style>${body}`;
+  const page=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(a.title)}</title><style>body{margin:0;font:22px system-ui;scroll-snap-type:y mandatory;height:100vh;overflow:auto}section{height:100vh;scroll-snap-align:start;padding:8vw;box-sizing:border-box;overflow:auto;white-space:pre-wrap}[hidden]{display:none!important}
+</style>${body}`;
   link(box,'Download slides: '+a.title,URL.createObjectURL(new Blob([page],{type:'text/html'})));box.lastChild.download='slides.html'}
  if(a.name==='watch'){S.watches.push({url:a.url});box.textContent='Watching '+a.url+'. I check it when you open BELLA.';setTimeout(check)}
+ if(a.name==='play'){const f=document.createElement('iframe');f.src=`https://www.youtube.com/embed/${encodeURIComponent(a.id)}?autoplay=1&playsinline=1`;f.allow='autoplay; encrypted-media; fullscreen';f.title=a.title;f.style.cssText='width:100%;height:200px;border:0;border-radius:12px';
+  const b=document.createElement('button');b.textContent='Stop music';b.onclick=()=>$('player').replaceChildren();$('player').replaceChildren(f,b);box.textContent='Playing '+a.title+'. Tap the video if it does not start.'}
+ if(a.name==='stop'){$('player').replaceChildren();box.textContent='Stopped.'}
  if(a.name==='remember'){S.memory+=a.fact+'\n';box.textContent='Remembered: '+a.fact}
  if(a.name==='todo'){S.todos+=a.item+'\n';box.textContent='Added: '+a.item}
  if(a.name==='remind'){const at=Date.parse(a.at);if(at){S.reminders.push({text:a.text,at});box.textContent=`Reminder: ${a.text}, ${new Date(at).toLocaleString()}`}else box.textContent='I could not read that time.'}
@@ -96,7 +102,7 @@ document.onvisibilitychange=async()=>{if(!document.hidden&&hands){try{lock=await
 $('form').onsubmit=e=>{e.preventDefault();const t=$('text').value||(file?'Analyse this file':'');$('text').value='';ask(t)};
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>4e6)return status('Choose a file under 4 MB');const r=new FileReader();r.onload=()=>{file={name:f.name,data:r.result};status('Attached '+f.name)};r.readAsDataURL(f)};
 function fill(){const vs=speechSynthesis.getVoices();$('voice').replaceChildren(new Option('Default',''),...vs.map(v=>new Option(`${v.name} (${v.lang})`,v.name)));fields.forEach(f=>$(f).value=S[f]);$('key').value=key;$('rem').textContent='Reminders: '+(S.reminders.map(r=>r.text).join(', ')||'none')}
-$('brief').onclick=()=>ask('Give my daily briefing: weather for my city, top news, today\'s events and clashes, reminders, to-dos and one suggestion. Ask for my city if you do not know it.');
+$('brief').onclick=()=>ask('Give my daily briefing: today\'s events and clashes, reminders, to-dos and one suggestion. Ask for my city if you do not know it.');
 $('profile').value=P;$('profile').onchange=e=>{localStorage.bellaProfile=e.target.value;location.reload()};
 $('gear').onclick=()=>{fill();$('dlg').showModal()};
 $('done').onclick=async()=>{fields.forEach(f=>S[f]=$(f).value);const fresh=key!==$('key').value;key=localStorage.bellaKey=$('key').value;$('dlg').close();if(fresh&&await sync())return;save()};
