@@ -24,8 +24,7 @@ label{display:block;margin:10px 0}label>:not([type=checkbox]){display:block;widt
 <main id="log" aria-live="polite"></main>
 <form id="form"><label style="margin:0" aria-label="Attach file">📎<input id="file" type="file" accept="image/*,.pdf" hidden></label><input id="text" placeholder="Message BELLA"><button>Send</button></form>
 <dialog id="dlg">
-<label>Profile<select id="profile"><option value="1">Profile 1<option value="2">Profile 2<option value="3">Profile 3<option value="4">Profile 4</select></label>
-<label>Access key<input id="key" type="password"></label>
+<button id="out">Log out</button>
 <label>Personality<select id="style"><option>warm and friendly<option>crisp and professional<option>witty butler<option>patient teacher</select></label>
 <label>Language<select id="lang"><option value="en-GB">British English<option value="en-US">US English</select></label>
 <label>Voice<select id="voice"></select></label>
@@ -38,16 +37,21 @@ label{display:block;margin:10px 0}label>:not([type=checkbox]){display:block;widt
 <label>Notes<textarea id="notes" rows="3"></textarea></label>
 <p id="rem"></p><button id="clear">Clear chat and reminders</button> <button id="done">Save</button>
 </dialog>
+<dialog id="auth" oncancel="return false"><h2 id="atitle"></h2>
+<label>Username<input id="au" autocomplete="username" autocapitalize="none"></label>
+<label>Password (8+ characters)<input id="ap" type="password" autocomplete="current-password"></label>
+<div id="more"><label>What should BELLA call you?<input id="ad"></label><label>Invite code<input id="ai" type="password"></label></div>
+<p id="aerr" role="alert"></p><button id="ago"></button> <button id="aswap"></button></dialog>
 <script>
-const $=id=>document.getElementById(id), fields=['style','lang','voice','rate','pitch','contacts','memory','todos','notes'];
-let S={style:'warm and friendly',lang:'en-NG',voice:'',rate:1,pitch:1,contacts:'',memory:'',todos:'',notes:'',events:[],watches:[],reminders:[],history:[],t:0};
-const P=+localStorage.bellaProfile||1,store='bella'+(P>1?P:'');
+const $=id=>document.getElementById(id), fields=['style','lang','voice','rate','pitch','contacts','memory','todos','notes','name','about','color'];
+let S={style:'warm and friendly',lang:'en-NG',voice:'',rate:1,pitch:1,contacts:'',memory:'',todos:'',notes:'',events:[],name:'',about:'',color:'#ff8fb1',watches:[],reminders:[],history:[],t:0};
+const user=localStorage.bellaUser||'',store='bella:'+user,who=localStorage.bellaName||'';
 try{Object.assign(S,JSON.parse(localStorage[store]||'{}'))}catch{}
-let key=localStorage.bellaKey||'',hands=false,busy=false,speaking=false,convo=false,since=0,cur,rec,awake=0,file,lock,prompt_;
+let key=localStorage.bellaToken||'',hands=false,busy=false,speaking=false,convo=false,since=0,cur,rec,awake=0,file,lock,prompt_;
 if(!['en-GB','en-US'].includes(S.lang))S.lang='en-GB';
 if(!S.v2){S.style='crisp and professional';S.v2=1}
 const native=()=>speechSynthesis.getVoices().filter(v=>/^en[-_](GB|US)/.test(v.lang));
-const api=async b=>{const r=await fetch('/api/bella',{method:'POST',headers:{'x-key':key,'content-type':'application/json'},body:JSON.stringify({...b,profile:P})});const d=await r.json();if(!r.ok)throw Error(d.error);return d};
+const api=async b=>{const r=await fetch('/api/bella',{method:'POST',headers:{'x-key':key,'content-type':'application/json'},body:JSON.stringify(b)});const d=await r.json();if(r.status===401){localStorage.removeItem('bellaToken');key='';showAuth()}if(!r.ok)throw Error(d.error);return d};
 const save=()=>{S.t=Date.now();localStorage[store]=JSON.stringify(S);if(key)api({op:'save',data:S}).catch(()=>status('Saved on this phone only'))};
 const status=t=>$('status').textContent=t;
 function add(cls,text){const d=document.createElement('div');d.className='m '+cls;d.textContent=text;$('log').append(d);d.scrollIntoView();return d}
@@ -78,9 +82,9 @@ function act(a){const box=add('bella','');
  if(a.name==='todo'){S.todos+=a.item+'\n';box.textContent='Added: '+a.item}
  if(a.name==='remind'){const at=Date.parse(a.at);if(at){S.reminders.push({text:a.text,at});box.textContent=`Reminder: ${a.text}, ${new Date(at).toLocaleString()}`}else box.textContent='I could not read that time.'}
  if(a.name==='open'&&/^https:\/\//.test(a.url))link(box,'Open '+new URL(a.url).hostname,a.url)}
-async function ask(text){if(busy||!text.trim())return;if(!key){convo=false;$('dlg').showModal();return}
+async function ask(text){if(busy||!text.trim())return;if(!key){convo=false;showAuth();return}
  busy=true;stopTalk();listen();add('user',text);S.history.push({role:'user',text});$('orb').className='thinking';status('Thinking');
- try{const d=await api({history:S.history,file,ctx:{style:S.style,lang:S.lang,now:new Date().toString(),memory:S.memory,notes:S.notes,events:JSON.stringify(S.events),todos:S.todos,reminders:JSON.stringify(S.reminders.map(r=>({text:r.text,at:new Date(r.at).toString()}))),contacts:S.contacts.split('\n').map(l=>l.split(':')[0]).join(', ')}});
+ try{const d=await api({history:S.history,file,ctx:{style:S.style,lang:S.lang,now:new Date().toString(),memory:`User name: ${S.name||'unknown'}. About the user: ${S.about}. Tailor examples and suggestions to this. ${S.memory}`,notes:S.notes,events:JSON.stringify(S.events),todos:S.todos,reminders:JSON.stringify(S.reminders.map(r=>({text:r.text,at:new Date(r.at).toString()}))),contacts:S.contacts.split('\n').map(l=>l.split(':')[0]).join(', ')}});
   file=null;const said=d.text||(d.actions.some(a=>['call','sms','email','home','image'].includes(a.name))?'Tap the button to confirm.':'Ready below.');
   const box=add('bella',said);d.sources.forEach(s=>link(box,s.title||s.url,s.url,''));d.actions.forEach(act);
   S.history.push({role:'assistant',text:said+(d.actions.length?' '+JSON.stringify(d.actions):'')});S.history=S.history.slice(-60);save();busy=false;speak(said)}
@@ -101,28 +105,36 @@ function listen(){const SR=window.SpeechRecognition||window.webkitSpeechRecognit
  rec.onerror=e=>{if(e.error==='not-allowed'){hands=convo=false;$('hands').textContent='Hands-free off';status('Allow the microphone in browser settings')}};
  rec.onend=()=>{rec=null;if(hands||convo)setTimeout(()=>{if(!rec)listen()},300);else $('orb').className=''};
  rec.start();if(convo||Date.now()<awake){$('orb').className='listening';status('Listening')}}
+const paint=()=>document.documentElement.style.setProperty('--a',S.color);
 function greet(){const h=new Date().getHours(),part=h<12?'morning':h<17?'afternoon':'evening',n=S.greets||0;
  const q=n?['How is your day going?','How have things been so far?','What can I help you accomplish?','How are you doing today?'][(n-1)%4]:'How may I be of assistance to you?';
- const t=`Good ${part}. ${q}`;S.greets=n+1;S.history.push({role:'assistant',text:t});save();add('bella',t);speak(t)}
-$('orb').onclick=()=>{if(speaking){stopTalk();since=Date.now();idle()}else if(busy)return;else if(convo){convo=false;idle()}else{convo=true;since=Date.now();greet()}};
+ const t=`Good ${part}${S.name?', '+S.name:''}. ${q}`;S.greets=n+1;S.history.push({role:'assistant',text:t});save();add('bella',t);speak(t)}
+$('orb').onclick=()=>{if(!key)return showAuth();if(speaking){stopTalk();since=Date.now();idle()}else if(busy)return;else if(convo){convo=false;idle()}else{convo=true;since=Date.now();greet()}};
 setInterval(()=>{if(!convo||busy||speaking||Date.now()-since<30000)return;convo=false;const t="Since there is no response, I will remain silent until you are ready. Please tap the circle when you need me.";add('bella',t);speak(t)},1000);
 $('hands').onclick=async()=>{hands=!hands;$('hands').textContent='Hands-free '+(hands?'on':'off');if(hands){try{lock=await navigator.wakeLock.request('screen')}catch{}}else lock?.release();idle()};
 document.onvisibilitychange=async()=>{if(document.hidden)convo=false;if(!document.hidden&&hands){try{lock=await navigator.wakeLock.request('screen')}catch{}}listen()};
 $('form').onsubmit=e=>{e.preventDefault();const t=$('text').value||(file?'Analyse this file':'');$('text').value='';ask(t)};
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>4e6)return status('Choose a file under 4 MB');const r=new FileReader();r.onload=()=>{file={name:f.name,data:r.result};status('Attached '+f.name)};r.readAsDataURL(f)};
-function fill(){const vs=native();$('voice').replaceChildren(new Option('Default',''),...vs.map(v=>new Option(`${v.name} (${v.lang})`,v.name)));fields.forEach(f=>$(f).value=S[f]);$('key').value=key;$('rem').textContent='Reminders: '+(S.reminders.map(r=>r.text).join(', ')||'none')}
+function fill(){const vs=native();$('voice').replaceChildren(new Option('Default',''),...vs.map(v=>new Option(`${v.name} (${v.lang})`,v.name)));fields.forEach(f=>$(f).value=S[f]);$('rem').textContent='Reminders: '+(S.reminders.map(r=>r.text).join(', ')||'none')}
 $('brief').onclick=()=>ask('Give my daily briefing: today\'s events and clashes, reminders, to-dos and one suggestion. Ask for my city if you do not know it.');
-$('profile').value=P;$('profile').onchange=e=>{localStorage.bellaProfile=e.target.value;location.reload()};
 $('gear').onclick=()=>{fill();$('dlg').showModal()};
-$('done').onclick=async()=>{fields.forEach(f=>S[f]=$(f).value);const fresh=key!==$('key').value;key=localStorage.bellaKey=$('key').value;$('dlg').close();if(fresh&&await sync())return;save()};
+$('done').onclick=async()=>{fields.forEach(f=>S[f]=$(f).value);paint();$('dlg').close();save()};
 $('clear').onclick=()=>{S.history=[];S.reminders=[];S.events=[];S.watches=[];$('log').replaceChildren();save();fill()};
 $('pick').onclick=async()=>{if(!navigator.contacts?.select)return alert('This browser cannot open contacts. Type them in the box.');const c=await navigator.contacts.select(['name','tel'],{multiple:true});c.forEach(p=>{if(p.tel?.[0])$('contacts').value+=`\n${p.name?.[0]}: ${p.tel[0]}`})};
 async function sync(){if(!key)return;try{const {data}=await api({op:'load'});if(data&&data.t>S.t){Object.assign(S,data);localStorage[store]=JSON.stringify(S);render();return true}}catch(e){status(e.message)}}
-function render(){$('log').replaceChildren();S.history.forEach(m=>add(m.role==='user'?'user':'bella',m.role==='user'?m.text:m.text.split(' [{')[0]))}
+function render(){paint();$('log').replaceChildren();S.history.forEach(m=>add(m.role==='user'?'user':'bella',m.role==='user'?m.text:m.text.split(' [{')[0]))}
 async function check(){if(!key)return;for(const w of S.watches){try{const {hash}=await api({op:'page',url:w.url});if(w.hash&&w.hash!==hash)link(add('bella',''),'Page changed: '+w.url,w.url);w.hash=hash}catch(e){status(e.message)}}if(S.watches.length)save()}
 setInterval(async()=>{const due=S.reminders.filter(r=>r.at<=Date.now());if(!due.length||busy)return;S.reminders=S.reminders.filter(r=>!due.includes(r));save();const t='Reminder: '+due.map(r=>r.text).join(', ');add('bella',t);speak(t);if(window.Notification?.permission==='granted')(await navigator.serviceWorker.ready).showNotification('BELLA',{body:t,icon:'icon-192.png'})},15000);
 addEventListener('click',()=>window.Notification?.permission==='default'&&Notification.requestPermission(),{once:true});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;$('install').hidden=false});
 $('install').onclick=()=>{prompt_.prompt();$('install').hidden=true};
+let joining=false;
+function showAuth(){$('atitle').textContent=joining?'Create your BELLA':'Welcome back';$('more').hidden=!joining;$('ago').textContent=joining?'Sign up':'Log in';$('aswap').textContent=joining?'I have an account':'Create account';if(!$('auth').open)$('auth').showModal()}
+$('aswap').onclick=()=>{joining=!joining;$('aerr').textContent='';showAuth()};
+$('ago').onclick=async()=>{try{const d=await api({op:joining?'signup':'login',username:$('au').value,password:$('ap').value,display:$('ad').value,invite:$('ai').value});
+ localStorage.bellaToken=d.token;localStorage.bellaUser=d.user;localStorage.bellaName=d.display;
+ if(joining&&localStorage.bella){localStorage['bella:'+d.user]=localStorage.bella;localStorage.removeItem('bella')}location.reload()}catch(e){$('aerr').textContent=e.message}};
+$('out').onclick=async()=>{try{await api({op:'save',data:S})}catch{if(!confirm('Your latest changes could not be saved. Log out anyway?'))return}[store,'bellaToken','bellaUser','bellaName'].forEach(k=>localStorage.removeItem(k));location.reload()};
+if(!key)showAuth();
 navigator.serviceWorker?.register('sw.js');render();sync().then(check);
 </script></html>
